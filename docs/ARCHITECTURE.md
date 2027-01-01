@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [操作手册](USER_GUIDE.md) · [配置与模板](CONFIGURATION.md)
 
-系统面向本地单用户。Web 与 CLI 共享 Python 工作流和文件存档。文本生成同步执行，Web 绘制批次在后台线程执行。Colab 持有模型和推理锁，单次请求自带参数及所需图像，无需访问本机章节目录。
+系统面向本地单用户。Web 与 CLI 共享 Python 工作流和文件存档。网页主流程通过后台任务执行，CLI 同步调用业务模块。Colab 持有模型和推理锁，单次请求自带参数及所需图像，无需访问本机章节目录。
 
 ## 模块与调用关系
 
@@ -40,6 +40,7 @@ flowchart TD
 | `config.py` | 加载 Settings、StudioConfig，校验 YAML，解析尺度与档位，按需创建目录 |
 | `web.py` | Flask 入口、Host 与令牌校验、页面上下文、图片读取、表单分发、队列提交和章节接口 |
 | `cli.py` | argparse 子命令，直接调用业务模块，参数见[速查表](USER_GUIDE.md) |
+| `jobs.py` | 维护后台任务与单格状态、取消信号和 SSE 订阅 |
 | `workflow.py` | 编排策划、草稿、归档、拆镜和编译，选择正文来源与目标章节 |
 | `characters.py` | 合并预设与作品卡，导入校验、参考图裁切和权重选择 |
 | `editing.py` | 编辑文本、分镜、标签、气泡，导入修订版本并更新相关状态 |
@@ -58,21 +59,58 @@ flowchart TD
 | `drawing/gpu_client.py` | 远端 HTTP、鉴权、Base64 编解码与超时 |
 | `drawing/layout.py` | 画幅、字体、对白清理、气泡绘制、Webtoon 纵拼与 B5 版位 |
 
-`templates/studio.html` 提供外壳、导航、未保存提示和删除确认。回收站使用 `trash.html`。书架使用 `shelf.html`，与设定页共用 `scale.html`。后续六页按顺序为 `project.html`、`cast.html`、`story.html`、`board.html`、`render.html`、`options.html`。其中 `plan.html`、`compile.html`、`layout.html` 是剧本、分镜、绘制页的子模板。`chapter_picker.html`、`generation.html`、`macros.html` 复用章节选择、绘图输入和表单。`static/workflow.js` 管理档位保存、预设填充、切章、预览与轮询，`static/studio.css` 定义样式。
+`templates/studio.html` 提供外壳、导航、未保存提示和删除确认。回收站使用 `trash.html`。书架使用 `shelf.html`，与设定页共用 `scale.html`。后续六页按顺序为 `project.html`、`cast.html`、`story.html`、`board.html`、`render.html`、`options.html`。其中 `plan.html`、`compile.html`、`layout.html` 是剧本、分镜、绘制页的子模板。`chapter_picker.html`、`generation.html`、`macros.html` 复用章节选择、绘图输入和表单。`static/pipeline.js` 提交异步任务、订阅事件并更新顶栏和详情面板。`static/workflow.js` 管理档位保存、预设填充、切章、预览与轮询，`static/studio.css` 定义样式。
 
-## 文本流水线
+## Agent 调用与存档
 
-| 调用阶段 | 缺省温度 | 传入超时 | 关键输入和结果 |
-|---|---:|---:|---|
-| `plan` | 0.85 | 90 s | 已知姓名在出场文本中做子串匹配，生成大纲并保存出场快照 |
-| `script` | 0.9 | 120 s | 大纲或额外方向至少一项非空，生成正文，标题优先手填 |
-| `archive` | 0.3 | 60 s | 为已保存草稿生成摘要后再写入章节 |
-| `board` | 0.65 | 90 s | 读取当前草稿或指定归档正文，解析 JSON 数组，检查数量后按顺序分配 id |
-| `compile` | 0.55 | 每次 35 s | 每格请求英文标签，应用层最多尝试两次，`max_tokens` 为 220 |
+`workflow.py` 按用户提交的阶段读取存档并执行。各 Agent 通过大纲、正文、分镜和标签等结构化结果交接。下一阶段不会自动消费上一阶段的流式文本。模型、回复上限和温度见[阶段参数表](CONFIGURATION.md#agent-模型与参数)。
 
-`build_long_memory` 依次加入作品名称、世界观、文风、相关角色类型与性格关系、所有归档摘要和最近若干章完整正文。没有匹配角色时提供全库。策划可调最近章数，编剧固定取最近一章。策划、编剧和归档统一调用 `chapters.next_number`，按现存最大章号加一编号，空作品从 1 开始。
+| 阶段 | 传入超时 | 输入、校验与写入 |
+|---|---:|---|
+| `plan` | 90 s | 根据出场文本匹配角色名，组装记忆，保存 `current_outline`、`current_cast` 和 `current_matched_cast` |
+| `script` | 120 s | 读取记忆、篇幅和大纲或额外方向，允许跳过大纲。写入 `draft_script` 并激活草稿 |
+| `archive` | 60 s | 摘要 Agent 读取已保存草稿。将正文和摘要写入作品章节，绑定草稿漫画工作区并清理草稿状态 |
+| `board` | 150 s | 读取当前章正文、角色名、风格和镜头偏好。校验 1～24 格的网页请求并解析返回值，成功后替换 `storyboard`，清空原编译任务和选片缓存 |
+| `compile` | 每次至少 60 s | `drawing/compiler.py` 逐格调用 `llm/storyboard.py`。单格异常后等待 1.5 s 再试一次。英文标签与附加词、画风、参考图策略在本地组合，写入 `manga_page` |
+| `render` | 由 GPU 客户端控制 | `render_queue.py` 逐格调用 `renderer.py`，每次成功后将原图和版本信息加入 `panel_cache`。本地排版取各格采用版本 |
+
+**记忆回流。** `build_long_memory` 依次加入作品名称、世界观、文风、相关角色类型与性格关系、所有归档摘要和最近若干章完整正文。没有匹配角色时提供全库。策划可调最近章数，编剧固定取最近一章。策划、编剧和归档统一调用 `chapters.next_number`，按现存最大章号加一编号，空作品从 1 开始。
 
 导演解析按完整 JSON 值提取分镜，支持数组、常见包装字段和连续的分镜对象。首次解析失败后才尝试修正部分转义及尾逗号。多段候选数组会提示重新生成。只有数量和基本字段通过检查后才替换分镜。标签按格串行生成，整次编译返回后才保存任务。生成阶段的模板和用户消息分工见[变量表](CONFIGURATION.md)。
+
+### 网页任务生命周期
+
+```mermaid
+sequenceDiagram
+    participant UI as 浏览器
+    participant API as Flask
+    participant J as jobs.py
+    participant W as 后台工作线程
+    participant D as 本地存档
+    UI->>API: POST /api/run/compile
+    API->>J: 创建 queued 任务
+    API->>W: 启动线程并传入表单快照
+    API-->>UI: 202 与 job_id
+    UI->>J: 经 Flask 订阅 SSE
+    J-->>UI: snapshot
+    loop 每格串行
+        W->>J: 运行状态、文本增量和单格结果
+        J-->>UI: status / token / item_update
+    end
+    alt 全部成功且未取消
+        W->>D: 保存本次编译任务
+        W->>J: done
+    else 有失败或取消
+        W->>J: error 或 cancelled
+    end
+    J-->>UI: 终态
+```
+
+- **提交与恢复**　`static/pipeline.js` 拦截六个阶段的表单。`web.py` 校验令牌、当前工作区和忙碌状态，文本任务交给 `_run_llm_job`，绘制交给 GPU 队列。普通 `/run/<op>` 路径保留，单格 `tune` 仍通过该路径入队。归档后的重新摘要走同步章节接口。
+- **流式内容**　`llm/client.py` 在任务上下文中分开处理服务返回的 `reasoning_content`、`reasoning` 和正文，也能拆分跨片段的 `<think>` 标记。只将正文交给业务解析。详情的输入为最近一次记录的系统和用户消息，可能含完整正文。编译单格输出与最终组合的 `final_prompt` 有区别。
+- **失败与重试**　网页批量编译遇到单格失败会继续处理后续格，但只在整批成功后提交结果。单格重试新建关联任务，在当前章节重新读取该格并合并到已有任务，其他未落盘行需另行编译。重编译会使受影响格的采用选择失效。CLI 编译遇错即退出。
+- **任务和存档的寿命**　`jobs.py` 在进程内用锁保护状态，保留活动任务和最近 20 个结束任务。刷新页面可恢复当前作品的策划、编剧节点，另外三个节点还按章过滤。摘要不占顶栏节点。重启清空任务记录，存档继续保留。
+- **取消**　取消信号通过 `Event` 传递，不能回滚已写入的数据或保证远端请求立即结束。请等任务停止再切换作品或章节，避免其他标签页和 CLI 并发写入。
 
 ## 存档结构
 
@@ -128,7 +166,7 @@ JSON 以 UTF-8 写入。`_save_json` 在目标目录写临时文件，完成后�
 | `panel_cache` | 字符串格号到版本对象的映射 |
 | `exports` | 导出数组，每次追加 `path`、`layout`、`created_at`、`mode`，旧记录可缺 `mode` |
 | `page_path` | 可选，当前有效成品路径，失效时移除，历史导出仍在 |
-| `strip`、`bubble_mode` | 可选，前者保存 `layout`、`width`、`gap`、`border`，后者保存对白方向 |
+| `strip`、`bubble_mode` | 可选，前者保存 `layout`、`width`、`gap`、`border`、`slice_zip`、`slice_max_height`，后者保存对白方向 |
 | `board_stale` | 可选，草稿或归档章节已有分镜且正文更新后置真，仅提示 |
 
 任务包含 `panel_id`、`title`、`slot_label`、`width`、`height`、`characters`、`external_cast`、`shot_type`、`use_default_outfit`、`core_tags`、`final_prompt`、`negative_prompt`、`preset_name`、`recommended_ref_name`、`recommended_ref_path`、`recommended_ip_scale`、`bubble`、`bubble_style`、`bubble_corner`。可选 `manual_prompt`、`manual_negative` 表示手动覆盖。旧任务缺核心标签时，未手动覆盖且指定画风会要求重新编译。
@@ -164,7 +202,7 @@ JSON 以 UTF-8 写入。`_save_json` 在目标目录写临时文件，完成后�
 3. 目标已有不同且非空的漫画数据时保留目标，把迁入内容另存为带 `.legacy-时间戳.json` 后缀的文件。它不会自动进入章节选择器。旧草稿标记已归档且正文为空或与定稿一致时清理草稿字段，内容不一致则恢复为未归档。
 4. 正常归档先检查目标章节文件不存在，写入待归档键，再保存含新定稿的作品。随后将草稿漫画内容写到新章、移除草稿文件、清理草稿快照并激活新章。中断重载时若作品已有该章则补完，已有目标文件不重复写入。作品尚无该章则撤掉待归档标记，保留草稿。
 
-原图和成品不随归档改名。新文件以 `draft` 或 `ch1` 等为前缀，生成图结尾为 `_raw.png`，导入图为 `_edited.png`，成品包含 `webtoon` 或 `b5` 与时间戳。备份要同时保留 JSON、参考图和输出目录。
+原图和成品不随归档改名。新原图及导入图以 `draft` 或 `ch1` 等为前缀，生成图结尾为 `_raw.png`，导入图为 `_edited.png`，长图或拼页文件名包含 `webtoon` 或 `b5` 与时间戳。备份要同时保留 JSON、参考图和输出目录。
 
 ## 异步绘制与排版
 
@@ -195,6 +233,18 @@ sequenceDiagram
 - 05 正常运行时约每 750 ms 查询状态，失败约 2 秒后重试。完成数变化时获取绘制页 HTML 更新缩略条，结束时刷新输出。01 页面可见时每 3 秒刷新章节摘要。
 - `page_ready` 要求任务非空，存在分镜时两组 ID 相同，每格都有存在于磁盘的采用图。Webtoon 先画气泡再等比纵拼，B5 先按版位裁切再画气泡。两者画布上限均为 8000 万像素。气泡按文字和安全范围适配，清理后超过 600 字或放不下时会报错。
 
+### 导出文件与记录
+
+`renderer.export_dir` 将成品放到 `data/projects/<project_id>/exports/<chapter_key>/`。05 首次显示 `panels`，未传版式时后端复用章节 `strip`，缺省取 `webtoon`。旧版图片仍按记录路径访问。
+
+| 版式 | 文件与记录 |
+|---|---|
+| `panels` | 逐张按原尺寸绘制对白，写入 `01.jpg` 等和 `<chapter_key>_panels.zip`。`path` 指向首张，记录 `panels_dir`，清除 `page_path`。重导出会复用同名文件，记录数不等于独立备份数 |
+| `webtoon` | 先生成完整 PNG。可在格间切成 JPEG，写入同名加 `_slices` 的目录与 ZIP，记录 `slices_dir`。单格不拆分 |
+| `b5` | 按版位生成 PNG |
+
+两种打包方式都记录 `zip_path`、`zip_name` 和 `slice_count`。作品回收目录若含非 JSON 成品，永久删除时可能触发安全检查并被拒绝。
+
 ## 本地 HTTP 接口
 
 根地址 `http://127.0.0.1:7860`。只接受 Host 为 `localhost` 或 `127.0.0.1` 的请求。所有 POST、PUT 和 DELETE 需当前进程的表单 `token` 或 `X-CSRF-Token` 请求头，JSON 请求使用头。校验失败返回 403。整个请求上限 20 MiB。
@@ -203,7 +253,7 @@ sequenceDiagram
 |---|---|---|
 | GET `/` | `tab` 可为 `trash`、`shelf`、`project`、`cast`、`story`、`board`、`render`、`options`，默认 `project`。可传 `panel`、`preview` | HTML，别名 `plan`、`compile`、`layout` 分别转到剧本、分镜、绘制页 |
 | GET `/static/<path:filename>` | 静态文件相对名 | CSS 或 JS 等静态文件 |
-| GET `/image/<kind>/<key>` | `cast` 加角色名，`panel` 加格号，`page` 惯用 `latest`，`export` 加从 0 起的导出索引 | 文件流。单格可传 `version`，`thumb=1` 返回最大 160×180 的 JPEG 缩略图 |
+| GET `/image/<kind>/<key>` | `cast` 加角色名，`panel` 加格号，`page` 惯用 `latest`，`export` 和 `export_zip` 加从 0 起的导出索引 | 文件流。单格可传 `version`，`thumb=1` 返回最大 160×180 的 JPEG 缩略图 |
 | GET `/api/trash` | 无 | `active_project_id`、已删除作品 `projects` 和当前作品已删除章节 `chapters`，另有清理确认用的 `revision`。章节含 `backup_id`、`chapter_num`、`restore_num` 等字段 |
 | DELETE `/api/trash/projects/<item_id>` | 作品 ID，`confirmation` 填 `永久删除` | `deleted`、`removed_images`、`retained_images` 分别统计条目、清理图片和保留的候选图片数 |
 | DELETE `/api/trash/chapters/<item_id>` | 章节备份 ID，`confirmation` 填 `永久删除` | 同上 |
@@ -221,12 +271,18 @@ sequenceDiagram
 | POST `/api/comic/switch` | 表单或 JSON 的 `chapter_key` | 完整章节文档。无效键 400，忙时 409，错误体含 `error` |
 | GET `/api/render/status` | 无 | 下述队列快照 |
 | POST `/api/render/cancel` | 表单可传 `chapter_key` | 取消请求后的快照，章节不匹配返回 409 |
+| POST `/api/run/<op>` | `plan`、`script`、`archive`、`board`、`compile`、`render` 的同名表单字段见下表 | 202 返回 `job_id`、`stage`。参数错误 400，忙碌或工作区冲突 409 |
+| GET `/api/jobs/current` | 可传 `project_id`、`chapter_key` | `project_id`、`chapter_key`、`stages`、`active_job_id` |
+| GET `/api/jobs/<job_id>/stream` | EventSource 连接 | SSE 快照、状态、文本增量与分格事件，空闲约 15 秒发送心跳 |
+| POST `/api/jobs/<job_id>/cancel` | 任务 ID | `ok`、`job_id`，找不到任务返回 404 |
+| POST `/api/jobs/<job_id>/retry_item` | 编译任务，表单或 JSON 传 `panel_id`，可选 `note` | 202 返回 `ok`、新 `job_id`、`panel_id` |
+| POST `/api/open_export_dir` | 表单或 JSON 传 `project_id` 和 `chapter_num` 或 `chapter_key`，未指定章节取草稿 | `ok`、`path`，创建目录，Windows 还会打开目录 |
 | POST `/run/<op>` | 表单操作见下表，`tab` 控制返回页 | 通常 303 重定向并用 flash 显示结果或错误，任务忙或章节已切换返回 409 |
 
-非角色图片可带 `chapter_key`，与当前章不同返回 409。图片须位于相应参考图或输出目录，文件不存在或越界返回 404。
+非角色图片可带 `chapter_key`，与当前章不同返回 409。`page` 与 `export` 可传 `download=1`，`export_zip` 直接下载。图片须位于允许的参考图、输出或作品目录，文件不存在或越界返回 404。
 
 - 章节摘要包含 `chapter_key`、`chapter_num`、`title`、`storyboard_count`、`compiled_count`、`drawn_count`、`keep_count`、`has_export`、`export_count`、`updated_at`。出图数检查任一版本文件，保留数统计非空采用指针，导出数按记录统计。
-- 队列快照包含 `running`、`task_id`、`current_panel`、`completed`、`total`、`results`、`errors`、`cancelled`、`elapsed`。提交后另有 `project_id` 与 `chapter_key`。`elapsed` 表示当前格已用秒数。`results` 每项含 `panel`、`seconds`、`error`，完成数含失败项。
+- 队列快照包含 `running`、`job_id`、`task_id`、`current_panel`、`completed`、`total`、`results`、`errors`、`cancelled`、`elapsed`。提交后另有 `project_id` 与 `chapter_key`。`elapsed` 表示当前格已用秒数。`results` 每项含 `panel`、`seconds`、`error`，完成数含失败项。
 
 ### 工作台错误日志
 
@@ -258,12 +314,12 @@ sequenceDiagram
 | `tune` | `panel`、`final_prompt`、`negative_prompt`、`tune_action`。`save` 只保存，`render` 还可带 `steps`、`cfg`、`seed`、`ip_scale`、`img2img`、`version_id`、`strength` |
 | `replace_image` | `panel`、`picture` 文件 |
 | `bubble` | `panel`、`bubble`、`corner`、`shape`，位置与样式枚举见 `editing.py` |
-| `layout` | `mode`、`layout`（`webtoon` 或 `b5`）、`width`、`gap`、`border` |
+| `layout` | `mode`、`layout`（`panels`、`webtoon` 或 `b5`）、`width`、`gap`、`border`、`slice_zip`、`slice_max_height` |
 | `options` | `plan`、`script`、`archive`、`board`、`compile` 五个温度，另有 `frame`、`steps`、`cfg`、`seed`、`ip_mult` |
 
 ## Colab GPU 接口与编码
 
-[Notebook](../colab_gpu_server.ipynb) 第 4 个运行单元默认监听远端回环地址端口 8000，由 Cloudflared 转发。下表三条业务接口均校验 `X-API-Key`，失败返回 401 和 `{"detail":"Invalid X-API-Key"}`。POST 使用 JSON，图片字段是纯 Base64 字符串。
+[Notebook](../colab_gpu_server.ipynb) 编号 4 的服务单元默认监听远端回环地址端口 8000，由 Cloudflared 转发。下表三条业务接口均校验 `X-API-Key`，失败返回 401 和 `{"detail":"Invalid X-API-Key"}`。POST 使用 JSON，图片字段是纯 Base64 字符串。
 
 | 方法与路径 | 请求 | 成功响应 |
 |---|---|---|
@@ -275,4 +331,4 @@ sequenceDiagram
 
 **长提示词**　两个 SDXL 分词器分别处理正负文本，每 75 个内容 token 切块。四组补空块到相同块数，再逐块加 BOS、EOS 和填充到 77 位。每块拼接两个文本编码器倒数第二层的特征，再沿序列维拼接各块。正负 pooled embedding 分别取第二编码器的首块输出。长文本仍会增加显存与耗时。
 
-**共享显存**　先建立半精度 SDXL 文生图管线，挂载 ViT-H 和 IP-Adapter，再用 `StableDiffusionXLImg2ImgPipeline(**pipe.components)` 复用组件。`gpu_lock` 串行保护推理。无有效参考输入时用黑色占位图并把参考权重设为 0。推理结束清理临时嵌入并回收缓存，常驻模型继续供下一请求使用。
+**共享显存**　先建立半精度 SDXL 文生图管线，加载权重为 0.75 的 `geminicat` LoRA，挂载 ViT-H 和 IP-Adapter，再用 `StableDiffusionXLImg2ImgPipeline(**pipe.components)` 复用组件。`gpu_lock` 串行保护推理。无有效参考输入时用黑色占位图并把参考权重设为 0。推理结束清理临时嵌入并回收缓存，常驻模型继续供下一请求使用。
