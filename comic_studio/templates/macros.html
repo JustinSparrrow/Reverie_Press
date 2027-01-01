@@ -1,0 +1,7 @@
+{% macro form(op, label, disabled=false, upload=false) %}
+<form method="post" action="/run/{{op}}" {% if upload %}enctype="multipart/form-data"{% endif %}>
+{% if tab in ['board','render'] %}<input type="hidden" name="chapter_key" value="{{s.active_chapter_key}}">{% endif %}
+<input type="hidden" name="project_id" value="{{s.project_id or ''}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="tab" value="{{tab}}">
+{{ caller() }}<button {% if disabled %}disabled{% endif %}>{{label}}　↗</button></form>
+{% endmacro %}
+{% macro panel(items,key) %}<label>范围<select name="panel"><option value="0">全部分镜</option>{% for j in items %}<option value="{{j[key]}}">第 {{j[key]}} 张 · {{j.title}}</option>{% endfor %}</select></label>{% endmacro %}

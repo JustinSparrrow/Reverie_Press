@@ -1,0 +1,77 @@
+<article id="queue" data-running="{{1 if render_status.running else 0}}" data-token="{{token}}">
+<div class="top"><h2 id="queue-title" aria-live="polite">绘制队列</h2><button id="cancel" type="button" hidden>取消剩余队列</button></div>
+<progress value="0" max="1"></progress>
+<small id="times">每张完成后自动保存。取消不会中断正在生成的图片。</small>
+<div class="error" id="queue-error"></div>
+</article>
+<article>
+<h2>本次绘制</h2>
+{% if s.current_manga_page|selectattr("manual_prompt")|list %}<p>手动指定最终提示词的分镜会保留其正向提示词，切换画风不会重写它。</p>{% endif %}
+{% call form("render","绘制 / 重抽选中单格",not s.current_manga_page) %}
+<label>本次绘制<select name="panel">
+{% set pick=namespace(chosen=false) %}
+{% for j in s.current_manga_page %}<option value="{{j.panel_id}}" {% if not pick.chosen and j.panel_id|string not in active_images %}selected{% set pick.chosen=true %}{% endif %}>第 {{j.panel_id}} 张 · {{j.title}} {{'（已绘制）' if j.panel_id|string in active_images}}</option>{% endfor %}
+</select></label>
+<label>画风<select name="style">{% for key,v in d.styles.items() %}<option value="{{key}}" {{'selected' if key==d.active}}>{{v.name}}</option>{% endfor %}</select></label>
+
+{% include "generation.html" %}
+<input type="hidden" name="mode" value="{{s.bubble_mode or d.layout.mode}}">
+<label class="check"><input type="checkbox" name="skip" checked>仅绘制独立图片，稍后排版</label>
+<button type="submit" name="redo_panels" value="1" {% if not s.current_manga_page %}disabled{% endif %}>一键重绘所有打回格 · 含未出图</button>
+<button type="submit" name="all_panels" value="1" {% if not all_compiled %}disabled{% endif %}>一键绘制全部</button>
+{% if not all_compiled %}<small>未编译的分镜请先在 04 编译。</small>{% endif %}
+{% endcall %}</article>
+<p>首图自动保留。已有保留图时，新图作为备选。点击缩略图预览，只有「保留」决定导出用图。</p>
+{% for j in s.current_manga_page %}{% set pid=j.panel_id %}{% set item=s.get('panel_cache',{}).get(pid|string,{}) %}
+<article class="reader shot" id="panel-{{pid}}">
+<h2>第 {{pid}} 张　{{j.title}}</h2>
+<div class="versions">
+{% if item.versions %}
+{% set preview=(item.versions|selectattr("version_id","equalto",preview_id)|first) or item.versions[-1] %}
+<div class="pick">
+<a class="view" href="/image/panel/{{pid}}?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}&amp;version={{preview.version_id}}" target="_blank"><img loading="lazy" alt="当前预览" src="/image/panel/{{pid}}?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}&amp;version={{preview.version_id}}"></a>
+<div><h3>历史版本 · {{item.versions|length}}</h3>
+<div class="thumbs">
+{% for v in item.versions %}
+<button type="button" class="thumb {{v.status}}" data-version="{{v.version_id}}" data-seed="{{v.seed}}" data-info="V{{loop.index}} · {{version_labels[v.status]}} · 种子 {{v.seed}} · {{v.created_at}}" aria-pressed="{{'true' if v.version_id==preview.version_id else 'false'}}">
+<img loading="lazy" src="/image/panel/{{pid}}?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}&amp;version={{v.version_id}}&amp;thumb=1" alt="版本 {{loop.index}}">
+V{{loop.index}} · {{version_labels[v.status]}}</button>
+{% endfor %}
+</div>
+<p class="info">V{{item.versions.index(preview)+1}} · {{version_labels[preview.status]}} · 种子 {{preview.seed}} · {{preview.created_at}}</p>
+<form method="post" class="tools" action="/run/version">
+<input type="hidden" name="chapter_key" value="{{s.active_chapter_key}}"><input type="hidden" name="project_id" value="{{s.project_id or ''}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="tab" value="render">
+<input name="panel" type="hidden" value="{{pid}}"><input type="hidden" name="version_id" value="{{preview.version_id}}">
+{% for key,name in version_labels.items() %}<button name="status" value="{{key}}" class="{{key}}">{{name}}</button>{% endfor %}
+</form>
+<small>{{'已请求重绘' if item.redo_requested else '请选一张保留用于导出' if not item.active_version_id else '保留版本用于拼页'}}</small>
+</div></div>
+{% else %}<small>尚未出图</small>{% endif %}
+</div>
+<details class="tuning"><summary>微调与精修</summary>
+<form method="post" action="/run/tune">
+<input type="hidden" name="chapter_key" value="{{s.active_chapter_key}}"><input type="hidden" name="project_id" value="{{s.project_id or ''}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="tab" value="render">
+<input name="panel" type="hidden" value="{{pid}}">
+<input name="version_id" type="hidden" value="{{item.versions[-1].version_id if item.versions else ''}}">
+<label>正向提示词<textarea name="final_prompt" required rows="5">{{j.final_prompt}}</textarea></label>
+<label>负向提示词<textarea name="negative_prompt" rows="3">{{j.negative_prompt}}</textarea></label>
+<button name="tune_action" value="save" formnovalidate>保存提示词</button>
+<h3>仅本次绘制生效</h3>
+<div class="grid">
+<label>步数<input name="steps" type="number" required min="1" value="{{g.steps}}"></label>
+<label>CFG<input name="cfg" type="number" required min="0" step="any" value="{{g.cfg}}"></label>
+<label>实际种子（-1 随机）<input type="number" name="seed" required min="-1" value="-1"></label>
+<label>参考图权重<input type="number" name="ip_scale" step="any" min="0" placeholder="留空自动计算" {{'disabled' if j.external_cast}}></label>
+</div>
+<button class="lock-seed" type="button" {{'disabled' if not item.versions}}>填入预览图种子</button>
+<label class="check"><input type="checkbox" name="img2img" {{'disabled' if not item.versions}}>基于预览版本做 Img2Img 精修</label>
+<label>重绘幅度（0.20 ～ 0.85）<input name="strength" type="number" min="0.20" max="0.85" step=".01" value="0.45"></label>
+<small>精修时预览原图会发送到已配置的 GPU 服务。重绘会同时保存修改过的提示词。</small>
+<button name="tune_action" value="render">单格重绘</button>
+</form></details>
+<details><summary>导入本地修订版本</summary>
+{% call form("replace_image","使用这张图片",false,true) %}
+<input type="hidden" name="panel" value="{{j.panel_id}}"><input type="file" required name="picture" accept="image/png,image/jpeg,image/webp">
+{% endcall %}</details></article>{% endfor %}
+
+<div id="output">{% include "layout.html" %}</div>

@@ -1,0 +1,99 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{tabs.get(tab, '回收站')}} · 漫画工作室</title><link rel="stylesheet" href="/static/studio.css">
+{% from 'macros.html' import form, panel with context %}
+<body data-project="{{s.project_id or ''}}" data-chapter="{{s.active_chapter_key or ''}}" data-token="{{token}}"><header><b><i>✦</i> 漫画工作室</b><span>{{p.project_title or '未命名作品'}}</span><a class="shelf-link" href="/?tab=shelf">切换作品 ⇄</a></header>
+<div id="pipeline-bar" class="pipeline-bar" aria-label="Agent 流水线状态">
+  <div class="pipeline-nodes">
+    <button type="button" class="p-node" data-stage="plan" data-status="idle"><span class="p-dot"></span><span class="p-name">策划</span><span class="p-meta">待命</span></button>
+    <span class="p-arrow">→</span>
+    <button type="button" class="p-node" data-stage="script" data-status="idle"><span class="p-dot"></span><span class="p-name">编剧</span><span class="p-meta">待命</span></button>
+    <span class="p-arrow">→</span>
+    <button type="button" class="p-node" data-stage="board" data-status="idle"><span class="p-dot"></span><span class="p-name">导演分镜</span><span class="p-meta">待命</span></button>
+    <span class="p-arrow">→</span>
+    <button type="button" class="p-node" data-stage="compile" data-status="idle"><span class="p-dot"></span><span class="p-name">标签编译</span><span class="p-meta">待命</span></button>
+    <span class="p-arrow">→</span>
+    <button type="button" class="p-node" data-stage="render" data-status="idle"><span class="p-dot"></span><span class="p-name">GPU绘图</span><span class="p-meta">待命</span></button>
+  </div>
+  <button type="button" id="pipeline-stop-all" class="pipeline-stop" hidden>停止生成</button>
+</div>
+<main><nav>{% for k,name in tabs.items() %}<a class="{{'on' if k==tab}}" href="/?tab={{k}}"><em>0{{loop.index0}}</em>{{name}}</a>{% endfor %}<a class="{{'on' if tab=='trash'}}" href="/?tab=trash"><em>↶</em>回收站</a></nav>
+<section><div class="top"><h1>{{tabs.get(tab, '回收站')}}</h1><small>{% if tab=="trash" %}本地备份{% elif tab=="shelf" %}共 {{books|length}} 部作品{% else %}{{scale_name or "尺度待设置"}}　/　{{s.current_storyboard|length}} 张分镜{% endif %}</small></div>
+{% for category,msg in get_flashed_messages(with_categories=true) %}<p class="{{category}}">{{msg}}</p>{% endfor %}
+{% if not p and tab not in ['project','cast','shelf','trash'] %}<p>先在 <a href="/">作品设定</a> 保存一个作品，再开始创作。</p>
+{% else %}
+{% if tab in ['board','render'] %}{% include 'chapter_picker.html' %}{% endif %}
+{% if s.board_stale and tab in ['board','render'] %}<p>正文已更新，当前分镜仍来自修改前的正文。可继续绘制或重新生成分镜。</p>{% endif %}
+{% include tab ~ '.html' %}
+{% endif %}
+{% if following and p and tab not in ['render','shelf'] %}<a class="next" href="/?tab={{following}}">下一步　{{tabs[following]}}　→</a>{% endif %}
+<footer>剧本、分镜与标签生成会调用语言模型，绘制会使用 GPU。条漫排版仅在本地执行。</footer></section></main>
+<aside id="inspector-drawer" class="inspector-drawer" hidden aria-hidden="true" aria-label="节点检查抽屉">
+  <div class="drawer-head">
+    <div class="drawer-head-main">
+      <h2 id="drawer-title">节点详情</h2>
+      <span id="drawer-badge" class="drawer-badge" data-status="idle">待命</span>
+    </div>
+    <div class="drawer-head-sub">
+      <code id="drawer-model">—</code>
+      <span id="drawer-elapsed"></span>
+    </div>
+    <div class="drawer-actions">
+      <button type="button" id="drawer-stop" class="drawer-btn danger" hidden>停止</button>
+      <button type="button" id="drawer-copy" class="drawer-btn" hidden>复制输出</button>
+      <button type="button" id="drawer-close" class="drawer-btn" aria-label="关闭抽屉">关闭 ✕</button>
+    </div>
+  </div>
+  <div class="drawer-body">
+    <div id="drawer-error" class="drawer-error" hidden></div>
+    <p id="drawer-empty" class="drawer-empty">当前节点尚无运行记录。提交生成任务后，可在此实时查看输出与思考过程。</p>
+    <details id="drawer-reasoning-wrap" class="drawer-section" hidden>
+      <summary id="drawer-reasoning-summary">思考过程</summary>
+      <pre id="drawer-reasoning" class="drawer-reasoning"></pre>
+    </details>
+    <div id="drawer-output-wrap" class="drawer-section" hidden>
+      <pre id="drawer-output" class="drawer-output"></pre>
+    </div>
+    <div id="drawer-items" class="drawer-items" hidden></div>
+    <details id="drawer-prompt-wrap" class="drawer-section" hidden>
+      <summary>输入 Prompt（System / User）</summary>
+      <div class="drawer-prompt-block">
+        <h3>System Prompt</h3>
+        <pre id="drawer-prompt-sys"></pre>
+        <h3>User Prompt</h3>
+        <pre id="drawer-prompt-user"></pre>
+      </div>
+    </details>
+  </div>
+</aside>
+<div id="pipeline-toast" class="pipeline-toast" role="status" aria-live="polite" hidden></div>
+<script>
+const scale = document.getElementById('scale')
+if(scale){
+ const sync=()=>{const custom=document.getElementById('custom');custom.hidden=scale.value!=='custom';custom.querySelector('textarea').required=!custom.hidden}
+ scale.addEventListener('change',sync);sync()
+}
+if(!location.hash) document.querySelector('nav .on')?.scrollIntoView({block:'nearest',inline:'center'})
+const dirty = new Set()
+document.addEventListener('input', e=>{
+ const form=e.target.form
+ if(form && (form.matches('.chapter-form') || /\/(edit_\w+|bubble|tune)$/.test(form.action))) dirty.add(form)
+})
+window.addEventListener('beforeunload', e=>{
+ if(dirty.size){e.preventDefault(); e.returnValue=''}
+})
+document.addEventListener('submit',e=>{
+ if(e.target.matches('.chapter-form')||e.target.id==='tone'||e.target.id==='new-project')return
+ if(/\/run\/(plan|script|board|compile|render|archive)$/.test(e.target.action||''))return
+ if(e.submitter?.value==='delete'){
+   if(!confirm('确定删除该分镜及它的选片记录？磁盘上的图片会保留。')){e.preventDefault();return}
+   e.target.elements.confirmed.value='yes'
+ }
+ if([...dirty].some(form=>form!==e.target) && !confirm('其他表单有未保存的修改。继续将放弃它们，确定继续吗？')){
+   e.preventDefault()
+   return
+ }
+ dirty.clear()
+ const b=e.submitter||e.target.querySelector('button')
+ if(!b.name)b.disabled=true
+ b.textContent='处理中，请稍候…'
+})</script><script src="/static/workflow.js"></script><script src="/static/pipeline.js"></script></body></html>

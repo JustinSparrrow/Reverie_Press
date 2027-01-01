@@ -1,0 +1,29 @@
+<div class="grid">
+<article>
+<h2>作品档案</h2>
+{% call form("init","保存作品") %}
+<label>作品名称<input name="title" required placeholder="给你的故事起个名字" value="{{p.project_title}}"></label>
+<label>世界观<textarea rows="5" name="world" placeholder="故事发生在哪里？这个世界有什么规则？">{{p.world_setting}}</textarea></label>
+<label>叙事风格<input name="style" value="{{p.style_guide}}" placeholder="如轻松、悬疑、第一人称"></label>
+{% if p.content_scale %}
+<label>内容尺度 · 已锁定</label><div class="locked">{{scale_name}}</div>
+{% else %}
+{% include 'scale.html' %}
+{% endif %}
+{% endcall %}
+</article>
+<div><aside><strong>✦</strong><small>COMIC STUDIO　 /　 01</small>
+<h2>{{p.project_title or '从一个故事开始'}}</h2>{{cards|length}} 位角色　 ·　 {{p.chapters|length}} 章已归档</aside>
+<article>
+<h2>创作进度</h2>
+<a class="row" href="/?tab=cast">角色参考图<span>{{ready|length}} / {{cards|length}}　→</span></a>
+<a class="row" href="/?tab=story">章节大纲<span>{{'已生成' if s.current_outline else '待创作'}}　→</span></a>
+<a class="row" href="/?tab=story">正文草稿<span>{{'已生成' if s.draft_script else '待创作'}}　→</span></a>
+<div id="chapter-progress">
+<h3 id="progress-title">{{'第' ~ current.chapter_num ~ '章' if current.chapter_num else '草稿'}}《{{current.title}}》</h3>
+{% for tab_id,label,field,unit in [('board','分镜脚本','storyboard_count','格'),('board','绘画标签','compiled_count','格'),('render','已出图','drawn_count','格'),('render','已保留','keep_count','格'),('render','导出成品','export_count','份')] %}
+<a class="row" href="/?tab={{tab_id}}">{{label}}<span><span data-progress="{{field}}">{{current[field]}}</span> {{unit}}　→</span></a>
+{% endfor %}
+</div></article>
+</div>
+</div>

@@ -1,0 +1,51 @@
+<article>
+<h2>拆分镜头</h2>
+{% call form("board","生成分镜") %}
+<p>使用当前章节的已保存正文。重新生成会重置本章分镜、编译任务和选片记录，保留历史成品与原图文件。</p>
+<label>生成场景 / 分镜数量<input name="count" type="number" min="1" max="24" required value="{{[12,s.current_storyboard|length or d.story.num_scenes]|min}}"></label>
+<label>导演风格<input name="style" value="{{d.story.director_style}}"></label>
+<label>快捷预设
+<select id="focus-preset">
+<option value="">自定义 / 不使用预设</option>
+{% for name,description in d.focus_presets.items() %}
+<option value="{{description}}">{{name}}</option>
+{% endfor %}
+</select>
+</label>
+<label>镜头偏好<textarea name="focus" rows="3" placeholder="可直接填写，或选择预设后继续编辑"></textarea></label>
+{% endcall %}
+</article>
+
+{% if s.current_storyboard %}<article>
+{% call form("compile","编译全部已保存分镜") %}
+<input type="hidden" name="panel" value="0"><label>全局补充要求<input name="note"></label>
+<small>重新编译会替换相应的手动提示词，原采用图转为备选，保留历史版本。</small>{% endcall %}</article>{% endif %}
+{% if not s.current_storyboard %}
+{% call form("reorder","手动插入第一张分镜") %}<input type="hidden" name="panel" value="0"><input type="hidden" name="action" value="insert">{% endcall %}
+{% endif %}
+{% for j in s.current_storyboard %}
+<article id="scene-{{j.id}}">
+<form method="post" action="/run/reorder" class="tools reorder">
+<input type="hidden" name="chapter_key" value="{{s.active_chapter_key}}"><input type="hidden" name="project_id" value="{{s.project_id or ''}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="tab" value="board">
+<input type="hidden" name="panel" value="{{j.id}}"><input type="hidden" name="confirmed" value="">
+<button name="action" value="up" {{'disabled' if loop.first}}>↑ 上移</button>
+<button name="action" value="down" {{'disabled' if loop.last}}>↓ 下移</button>
+<button name="action" value="insert">＋ 下方插入</button>
+<button name="action" value="delete" class="danger">删除</button>
+</form>
+<details {{'open' if j.id==(focus_panel or 1)}}><summary>第 {{j.id}} 张　{{j.title}}　<small>{{"手动提示词" if j.id in jobs and jobs[j.id].manual_prompt else "已编译" if j.id in jobs else "待编译"}}</small></summary>
+{% call form("edit_scene","保存这张分镜") %}
+<input name="panel" type="hidden" value="{{j.id}}">
+<div class="grid"><label>出场角色<input name="characters" value="{{j.characters|join('、')}}" placeholder="可填库外角色，多人用顿号分隔"></label>
+<label>景别<select name="shot_type">{% for k,v in [('close-up','特写'),('upper body','半身'),('cowboy shot','七分身'),('full body','全身')] %}<option value="{{k}}" {{'selected' if j.get('shot_type','upper body')==k}}>{{v}}</option>{% endfor %}</select></label>
+{% for key,name in fields.items() %}<label>{{name}}<textarea name="{{key}}" rows="3">{{j[key]}}</textarea></label>{% endfor %}
+<label>对白<textarea name="bubble">{{j.bubble}}</textarea></label>
+<label class="check"><input type="checkbox" name="outfit" {{'checked' if j.get('use_default_outfit',true)}}>使用默认服装</label></div>
+<label>额外提示词 / 附加标签（Extra Tags）<textarea name="extra_tags" placeholder="英文标签用逗号分隔">{{j.extra_tags}}</textarea></label>
+{% for key,value in d.extra_tags.items() %}<label class="check" title="{{value}}"><input type="checkbox" name="extra_presets" value="{{key}}" {{'checked' if key in j.get('extra_presets',[])}}>{{key}}</label>{% endfor %}
+<p>保存后再编译。含库外角色时，整张停用参考图。</p>
+<small>改动画面后只需重新编译这一张。只改对白时保留原图。</small>
+{% endcall %}
+{% call form("compile","仅编译这张") %}<input type="hidden" name="panel" value="{{j.id}}"><label>本张编译补充要求<input name="note"></label>{% endcall %}
+{% if j.id in jobs %}{% with job=jobs[j.id] %}{% include "compile.html" %}{% endwith %}{% endif %}
+</details></article>{% endfor %}

@@ -1,0 +1,11 @@
+<article class="chapter-picker">
+<label for="chapter-picker">当前漫画章节</label>
+<select id="chapter-picker" data-active="{{s.active_chapter_key}}" data-token="{{token}}" {{'disabled' if render_status.running}}>
+{% for ch in chapter_list %}
+<option value="{{ch.chapter_key}}" {{'selected' if ch.chapter_key == s.active_chapter_key}}>
+{{'第' ~ ch.chapter_num ~ '章' if ch.chapter_num else '草稿'}}《{{ch.title}}》 · {{ch.storyboard_count}} 格 / 已绘 {{ch.drawn_count}} 格{{' · 已导出' if ch.has_export}}
+</option>
+{% endfor %}
+</select>
+<small id="chapter-hint" aria-live="polite">{{'GPU 绘制中，队列结束后可以切换。' if render_status.running else '切换会加载已保存的分镜、选片和导出记录，不会重新生成。'}}</small>
+</article>

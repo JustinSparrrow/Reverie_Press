@@ -1,0 +1,161 @@
+# 复制本文件为 config/studio.yaml 后按需修改。
+# 日常切换画风只需修改下一行，填下方 styles 中的英文名称。
+active_style: anime_game
+
+# 叙事张力档位（与内容尺度彼此独立），网页选择保存在作品存档中。
+active_tone_level: L1
+tone_levels:
+  L1:
+    name: L1 日常铺垫
+    planner_rule: 以日常互动或小事件切入，推进人物关系并埋下本章悬念。
+    scriptwriter_rule: 使用自然生动的对话与轻快节奏，交代环境细节与人物反应。
+    director_rule: 使用稳定的中景与半身构图，交代清晰的环境与人物站位。
+    compiler_rule: 使用自然光线、清晰表情与完整背景的英文 Danbooru 标签。
+  L2:
+    name: L2 冲突升温
+    planner_rule: 推动剧情冲突与情绪张力升级，安排明确的转折点与互动锚点。
+    scriptwriter_rule: 强化动作描写、五感细节与节奏变化，对白简短有力。
+    director_rule: 交替使用俯拍、仰拍与近景特写，突出情绪张力与动态构图。
+    compiler_rule: 加入 rim light, dramatic lighting, expressive face 等增强张力的标签。
+  L3:
+    name: L3 剧情高潮
+    planner_rule: 直入本章核心高潮事件，明确写出冲突结果与收尾钩子。
+    scriptwriter_rule: 集中笔墨描写高潮场面与角色情绪爆发，保持画面连贯。
+    director_rule: 使用强张力构图与明暗对比，突出关键动作与特写反应。
+    compiler_rule: 准确描述核心动作、表情、光影对比与环境细节。
+
+# 内容尺度：只改 name（网页显示）和 description（发给 AI）。
+# 每项最外层的键是存档标识，请勿随意更改或删除已使用的键。
+content_scales:
+  全年龄:
+    name: 全年龄（纯剧情）
+    description: >-
+      纯剧情与日常互动，保持轻松或正剧氛围，适合铺垫世界观与人物关系。
+  轻度:
+    name: 轻度（情感张力）
+    description: >-
+      允许较强的戏剧冲突、情绪拉扯与暧昧氛围，保持健康克制的叙事尺度。
+  中度:
+    name: 中度（成人向剧情）
+    description: >-
+      面向成年读者的正剧或恋爱向描写，可涉及更成熟的情感与冲突议题，按你的实际需要自行定制。
+
+# 固定角色库。图片放在 data/refs/，文件名与 ref_image 一致即可。
+# 清空时填 {}。键名需与剧本/分镜中的角色名完全一致。
+roster: {}
+  # 示例角色（取消注释并按需修改）：
+  # 主角A:
+  #   type: 常驻角色
+  #   persona: 冷静可靠的冒险者，做事稳重但偶尔有点冷幽默
+  #   relation: 与主角B是搭档
+  #   tags: 1boy, short black hair, brown eyes
+  #   outfit: dark travel coat, white shirt, leather belt, boots
+  #   ref_image: hero.png
+  #   crop_left: 0.37  # 可选：只裁剪左侧正面作为参考图
+
+story:
+  chapter_length: 1500~2200字
+  recent: 1  # 大纲参考的最近完整章节数
+  num_scenes: 4
+  director_style: 强画面张力与角色互动
+  character_type: 常驻主角
+  seed_offset: 13  # 每格种子偏移
+
+generation:
+  # render 命令的默认值，命令行参数可临时覆盖
+  steps: 28       # 采样步数
+  cfg: 5.0        # 引导系数
+  seed: -1        # -1 随机，非负整数固定基础种子（每格加 13 × 格号）
+  ip_mult: 1.0    # 参考图权重倍率，0 关闭参考图
+
+characters:
+  default_outfit: 0.5   # 单人，默认服装
+  custom_outfit: 0.35   # 单人，换装
+  multi: 0.25           # 多人场景
+
+layout:
+  mode: vertical  # vertical 竖排、horizontal 横排、none 无气泡
+  # 以下为拼页像素尺寸，不改变 GPU 出图分辨率
+  page_w: 1600    # 页宽
+  margin_x: 52    # 左右页边距
+  margin_y: 56    # 上下页边距
+  col_gutter: 24  # 列间距
+  row_gutter: 40  # 行间距
+  border_w: 5     # 边框宽度
+
+# 所有画风共用的质量词和负面词，英文逗号分隔。
+quality_prefix: masterpiece, best quality, amazing quality, very aesthetic, absurdres
+negative_prompt: >-
+  worst quality, low quality, normal quality, bad anatomy, bad hands,
+  extra digits, fewer digits, blurry, watermark, signature, text,
+  speech bubble, manga panel, comic border, 4koma,
+  simple background, white background, gradient background, blurry background
+
+# 可复制整个预设并换名。按顺序拼接线条、上色、色彩、细节、光影。
+styles:
+  anime_game:
+    name: 精致二次元手游
+    lineart: anime style, clean lineart, fine lineart
+    coloring: game cg, official art, cel shading, soft gradients
+    lighting: soft lighting, rim lighting
+    details: detailed eyes, expressive eyes, detailed hair, detailed background
+    negative: monochrome, greyscale, jpeg artifacts, realistic, semi-realistic, 3d
+
+  game_cg:
+    name: 原版游戏 CG
+    coloring: game cg, official art
+    colors: vibrant colors
+    details: detailed eyes, detailed background
+    lighting: cinematic lighting
+    negative: monochrome, greyscale, jpeg artifacts, realistic, semi-realistic, 3d
+
+  anime_tv:
+    name: 日系动画
+    lineart: anime screencap, clean lineart
+    coloring: cel shading, flat color, simple shading
+    colors: anime coloring
+    lighting: sharp shadows
+    details: 2d, expressive eyes
+    negative: monochrome, greyscale, jpeg artifacts, realistic, semi-realistic, 3d
+
+  manga_color:
+    name: 全彩日漫
+    lineart: colored manga, clean lineart, detailed lineart
+    coloring: cel shading, soft shading
+    colors: vivid colors
+    details: expressive face, detailed background, 2d illustration
+    negative: monochrome, greyscale, jpeg artifacts, realistic, semi-realistic, 3d
+
+  manga_bw:
+    name: 黑白漫画
+    lineart: manga style, ink drawing, detailed lineart
+    coloring: screentones, crosshatching
+    colors: monochrome, greyscale
+    lighting: high contrast, solid blacks
+    negative: full color, vibrant colors, jpeg artifacts, realistic, semi-realistic, 3d
+
+  pastel:
+    name: 柔和日系插画
+    lineart: anime illustration, delicate lineart
+    coloring: soft shading, gentle gradients
+    colors: pastel colors
+    lighting: soft lighting
+    details: luminous eyes, dreamy atmosphere
+    negative: monochrome, greyscale, jpeg artifacts, realistic, semi-realistic, 3d
+
+# 分镜页快捷开关，勾选后追加到该张分镜的绘图标签。
+extra_tags:
+  画质增强: "highres, highly detailed"
+  电影光影: "cinematic lighting, rim light"
+  柔和氛围: "soft lighting, atmospheric perspective"
+  夜景霓虹: "night, neon lights"
+  第一人称POV: "pov, looking at viewer"
+  高角度俯拍: "from above, looking up"
+  低角度仰拍: "from below, dutch angle, dramatic angle"
+
+# 04 分镜：选择预设后，描述会填入可编辑的「镜头偏好」。
+focus_presets:
+  条漫节奏（远中近交替）: "兼顾Webtoon竖屏阅读节奏，远景交代环境、中景展示互动与体态、近景捕捉微表情，避免连续重复大头照"
+  第一人称沉浸（POV为主）: "多用第一人称视角（POV）与近距离仰拍/俯拍，强化角色直视镜头与互动代入感"
+  情绪特写: "重点捕捉眼神变化、微表情、手部动作与细节，突出角色情绪"
+  电影感斜构图与光影: "多用斜角构图（Dutch angle）、低角度仰拍与强烈边缘光（rim light），强化戏剧张力"

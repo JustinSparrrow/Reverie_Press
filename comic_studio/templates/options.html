@@ -1,0 +1,12 @@
+<article><h2>作品参数</h2>
+<small>模型 {{model}}　·　内容尺度 {{scale_name or "尚未设置"}}　·　调整参数不会更改尺度</small>
+{% call form("options","保存作品参数") %}
+<h3>各阶段采样温度</h3><p>数值低时更稳定，数值高时变化更多。</p>
+<div class="grid">{% for key,label in stages.items() %}
+<label>{{label}}<input type="number" name="{{key}}" min="0" max="2" step="0.01" required value="{{temps[key]}}"></label>
+{% endfor %}</div>
+<h3>绘图默认值</h3><label>新编译画幅<select name="frame">{% for k,size in frames.items() %}
+<option value="{{k}}" {{'selected' if p.frame==k}}>{{ {'portrait':'竖幅','tall':'长竖幅','square':'正方形','wide':'横幅'}[k]}} · {{size[0]}} × {{size[1]}}</option>{% endfor %}</select></label>
+<small>已有分镜需重新编译才会采用新画幅。单次绘制仍可临时调整参数。</small>
+{% include "generation.html" %}
+{% endcall %}</article>

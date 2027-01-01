@@ -1,0 +1,3 @@
+<div class="grid">{% for key,label in [('steps','采样步数'),('cfg','CFG'),('seed','基础种子'),('ip_mult','参考图倍率')] %}
+<label>{{label}}<input type="number" required step="{{1 if key in ['steps','seed'] else 'any'}}" min="{{ -1 if key=='seed' else 1 if key=='steps' else 0}}" name="{{key}}" value="{{g[key]}}"></label>{% endfor %}
+</div>

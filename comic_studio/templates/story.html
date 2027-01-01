@@ -1,0 +1,58 @@
+{% if d.tone_levels %}
+<article class="tone">
+<form action="/run/tone" method="post" id="tone">
+<input type="hidden" name="project_id" value="{{s.project_id or ''}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="tab" value="story">
+<label>当前档位 · 叙事张力<select name="tone_level">
+{% if not tone_key %}<option value="" disabled selected>请选择档位</option>{% endif %}
+{% for key,level in d.tone_levels.items() %}<option value="{{key}}" {{'selected' if key==tone_key}}>{{level.name}}</option>{% endfor %}
+</select></label><button>保存档位</button>
+</form><small id="tone-note">切换后自动保存，从下一次生成开始生效。作品内容尺度保持不变。</small>
+</article>
+{% endif %}
+<div class="grid"><article><h2>题材扩写</h2>
+<details><summary>查看当前大纲</summary><pre>{{s.current_outline or "尚未生成"}}</pre></details>
+{% call form("script","扩写为正文草稿") %}
+<label>标题<input name="title" placeholder="留空自动提取"></label>
+<label>目标篇幅<input name="length" value="{{d.story.chapter_length}}"></label>
+<label>题材 / 脑洞<textarea rows="6" name="direction" placeholder="直接写下故事构想，可包含未建库的角色和作品名。"></textarea></label>
+<label class="check"><input type="checkbox" name="no_outline">仅按写作要求生成</label>
+{% endcall %}</article>
+<article><h2>正文编辑</h2>
+{% if s.draft_archived %}<small>此稿已归档</small><pre>{{s.draft_script}}</pre>
+{% else %}
+{% call form("edit_script","保存修改") %}
+<label>标题<input name="title" required value="{{s.draft_title}}"></label>
+<textarea name="text" rows="18" required>{{s.draft_script}}</textarea>
+{% endcall %}
+{% if s.draft_script %}{% call form("archive","生成摘要并归档已保存的草稿") %}{% endcall %}{% endif %}
+{% endif %}</article></div>
+<a class="trash-link" href="/?tab=trash#deleted-chapters">查看已删除章节 ↗</a>
+{% if p.chapters %}<h2 id="archive-title">已归档章节</h2>{% endif %}
+{% for ch in p.chapters|reverse %}
+<article class="archive-card" data-number="{{ch.chapter_num}}" data-token="{{token}}">
+<div class="archive-head">
+<details>
+<summary>第 {{ch.chapter_num}} 章 · <span>{{ch.title}}</span></summary>
+<h3>正文</h3><pre data-read="text">{{ch.script}}</pre>
+<h3>摘要</h3><pre data-read="summary">{{ch.summary}}</pre>
+</details>
+<div class="tools">
+<button type="button" class="chapter-edit" aria-expanded="false">编辑章节</button>
+<button type="button" class="danger chapter-delete">删除章节</button>
+</div></div>
+<form class="chapter-form" hidden>
+<label>章节标题<input name="title" required value="{{ch.title}}"></label>
+<label>正文<textarea name="text" required rows="16">{{ch.script}}</textarea></label>
+<label>摘要<textarea name="summary" rows="5">{{ch.summary}}</textarea></label>
+<small>重新生成会先保存修改，再调用 AI 替换摘要。修改正文不会清空已画好的分镜。</small>
+<div class="tools">
+<button class="keep" type="submit">保存修改</button>
+<button type="button" class="chapter-cancel">取消</button>
+<button type="submit" value="summarize">根据正文重新生成摘要</button>
+</div>
+</form>
+<div class="chapter-note" role="status"></div>
+</article>
+{% endfor %}
+
+<details><summary>可选 · 先策划章节大纲</summary>{% include "plan.html" %}</details>

@@ -1,0 +1,16 @@
+<p>角色库可跳过。已知作品角色可直接在剧本或分镜中填写姓名与作品名。图片保存在本机，启用图片引导时会发送到配置的 GPU 服务。</p>
+<div class="grid">{% for name,c in cards.items() %}
+<article>
+<h2>{{name}}　<small>{{c.type}}</small></h2>
+{% if name in ready %}<img src="{{url_for('image',kind='cast',key=name,project_id=s.project_id)}}">
+{% elif name in d.roster and c.ref_image and name not in p.get('characters',{}) %}
+{% call form("upload","导入参考图",false,true) %}<input type="hidden" name="name" value="{{name}}">
+<label class="drop">＋ 选择人物设定图<input type="file" required name="picture" accept="image/png,image/jpeg,image/webp"></label>
+{% endcall %}
+{% else %}<p>使用文字标签</p>{% endif %}
+{% if c.persona|trim %}<h3>性格</h3>{{c.persona}}{% endif %}
+{% if c.relation|trim %}<h3>关系</h3>{{c.relation}}{% endif %}
+<h3>外貌</h3>{{c.tags}}
+<h3>默认服装</h3>{{c.outfit}}
+</article>{% endfor %}
+</div>

@@ -1,0 +1,89 @@
+<div class="grid"><div>
+<article><h2>排版与导出</h2>
+{% call form("layout","仅重新排版导出（不调用 GPU）",not can_layout) %}
+{% set prefs=s.get("strip",{}) %}
+{% set cur_layout=prefs.get("layout", "panels") %}
+<label>排版模式<select name="layout">
+<option value="panels" {{'selected' if cur_layout=='panels'}}>逐张独立图（含对白，不拼接）</option>
+<option value="webtoon" {{'selected' if cur_layout=='webtoon'}}>Webtoon 竖向条漫</option>
+<option value="b5" {{'selected' if cur_layout=='b5'}}>日漫 B5 拼页</option>
+</select></label>
+<label class="check"><input type="checkbox" name="border" {{'checked' if prefs.border}}>黑色分镜边框</label>
+<label>对白排版<select name="mode">{% for k,v in [('vertical','竖排'),('horizontal','横排'),('none','无气泡')] %}<option value="{{k}}" {{'selected' if k==(s.bubble_mode or d.layout.mode)}}>{{v}}</option>{% endfor %}</select></label>
+<div id="webtoon-options" {% if cur_layout!='webtoon' %}hidden{% endif %}>
+<label>条漫宽度（像素）<input name="width" type="number" required min="320" max="2048" value="{{s.get('strip',{}).get('width',1080)}}"></label>
+<label>条漫间距（像素）<input name="gap" type="number" required min="0" max="1000" value="{{s.get('strip',{}).get('gap',72)}}"></label>
+<label class="check"><input type="checkbox" name="slice_zip" {{'checked' if prefs.get('slice_zip', true)}}>同时导出智能切片包（ZIP）</label>
+<label>单张切片最大高度（像素）<input name="slice_max_height" type="number" min="2000" max="15000" value="{{prefs.get('slice_max_height', 5000)}}"></label>
+</div>
+<small>{{'逐张独立图会按原分辨率画好对白气泡，直接保存为 01.jpg、02.jpg… 并打包 ZIP 到项目 data 目录。' if can_layout else '请先为所有分镜选定保留版本。'}}</small>
+{% endcall %}</article>
+{% for j in s.current_manga_page %}
+<article><details><summary>第 {{j.panel_id}} 张 · 对白与气泡</summary>
+{% call form("bubble","保存气泡") %}
+<input type="hidden" name="panel" value="{{j.panel_id}}">
+<textarea name="bubble">{{j.bubble}}</textarea>
+{% for key,label,choices,selected in [('shape','样式',shapes,j.bubble_style),('corner','位置',corners,j.bubble_corner)] %}
+<label>{{label}}<select name="{{key}}">{% for k,v in choices.items() %}<option value="{{k}}" {{'selected' if k==selected}}>{{v}}</option>{% endfor %}</select></label>
+{% endfor %}{% endcall %}</details></article>
+{% endfor %}</div>
+<article class="reader"><h2>{{'导出预览' if s.page_path else '原图顺序'}}</h2>
+{% if s.page_path %}<a class="next" href="/image/page/latest?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}&amp;download=1" download>下载长图 PNG ↓</a><img src="/image/page/latest?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}">
+{% else %}{% for j in s.current_manga_page %}{% if j.panel_id|string in active_images %}<img loading="lazy" src="/image/panel/{{j.panel_id}}?project_id={{s.project_id}}&amp;chapter_key={{s.active_chapter_key}}">{% else %}<p>第 {{j.panel_id}} 张待绘制</p>{% endif %}{% else %}<p>绘制后在这里纵向阅读。</p>{% endfor %}{% endif %}
+</article></div>
+
+{% if s.exports %}
+<article><div class="top"><h2>本章导出记录 · {{s.exports|length}}</h2>
+<button type="button" class="export-btn open-export-dir" id="open-export-dir" data-project="{{s.project_id or ''}}" data-chapter-num="{{s.board_chapter or 0}}" data-chapter-key="{{s.active_chapter_key or ''}}" data-token="{{token}}">打开导出文件夹</button></div>
+{% for export in s.exports|reverse %}
+{% set idx = loop.revindex0 %}
+<div class="row export-row">
+  <span class="export-label">{{'逐张独立图' if export.layout=='panels' else ('日漫 B5' if export.layout=='b5' else 'Webtoon')}}　{{export.created_at or '旧版成品'}}</span>
+  <div class="export-actions">
+    <a class="export-btn" target="_blank" href="{{url_for('image',kind='export',key=idx,chapter_key=s.active_chapter_key,project_id=s.project_id)}}">预览 ↗</a>
+    <a class="export-btn primary" download href="{{url_for('image',kind='export',key=idx,chapter_key=s.active_chapter_key,project_id=s.project_id,download=1)}}">下载 ↓</a>
+    {% if export.zip_path %}<a class="export-btn zip" download href="{{url_for('image',kind='export_zip',key=idx,chapter_key=s.active_chapter_key,project_id=s.project_id,download=1)}}">打包下载 ({{export.slice_count}} 张 · ZIP)</a>{% endif %}
+  </div>
+</div>
+{% endfor %}</article>
+{% endif %}
+<script>
+(() => {
+  const sel = document.querySelector('form[action="/run/layout"] select[name="layout"]');
+  const box = document.getElementById('webtoon-options');
+  if (sel && box) {
+    const sync = () => {
+      const isWebtoon = sel.value === 'webtoon';
+      box.hidden = !isWebtoon;
+      box.querySelectorAll('input').forEach(el => {
+        if (el.name === 'slice_zip' || el.name === 'slice_max_height') el.disabled = !isWebtoon;
+      });
+    };
+    sel.addEventListener('change', sync);
+    sync();
+  }
+  const openBtn = document.getElementById('open-export-dir');
+  if (openBtn) {
+    openBtn.addEventListener('click', async () => {
+      openBtn.disabled = true;
+      try {
+        const resp = await fetch('/api/open_export_dir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': openBtn.dataset.token },
+          body: JSON.stringify({
+            project_id: openBtn.dataset.project,
+            chapter_num: Number(openBtn.dataset.chapterNum || 0),
+            chapter_key: openBtn.dataset.chapterKey
+          })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok) throw new Error(data.error || '打开目录失败');
+      } catch (err) {
+        alert(err.message || '打开目录失败');
+      } finally {
+        openBtn.disabled = false;
+      }
+    });
+  }
+})();
+</script>

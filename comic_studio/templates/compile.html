@@ -1,0 +1,11 @@
+<h3>最终英文提示词 {{'· 已手动指定' if job.manual_prompt}}</h3>
+{% call form("edit_prompt","保存最终提示词") %}
+<input type="hidden" name="panel" value="{{job.panel_id}}">
+<textarea name="final_prompt" rows="7" required>{{job.final_prompt}}</textarea>
+<small>手动保存后，绘制使用此处的完整正向提示词，不再叠加画风。</small>
+{% if job.manual_prompt and job.core_tags %}<label class="check"><input type="checkbox" name="reset">恢复自动组合</label>{% endif %}
+{% endcall %}
+{% if job.core_tags %}<details><summary>编辑核心标签</summary>
+{% call form("edit_tags","保存核心标签并重新组合") %}
+<input type="hidden" name="panel" value="{{job.panel_id}}"><textarea name="tags" rows="4" required>{{job.core_tags}}</textarea>
+{% endcall %}</details>{% endif %}

@@ -1,0 +1,6 @@
+<label>内容尺度<select required name="content_scale" id="scale">
+<option value="">请选择，首次保存后锁定</option>
+{% for key,scale in d.content_scales.items() %}<option value="{{key}}">{{scale.name}}</option>{% endfor %}
+<option value="custom">自定义尺度…</option></select></label>
+<label id="custom" hidden>自定义尺度<textarea name="custom_scale" placeholder="填写你希望贯穿全作的尺度与边界"></textarea></label>
+<small>首次保存后固定，所有创作阶段沿用同一设置。</small>

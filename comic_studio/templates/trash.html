@@ -1,0 +1,44 @@
+<div id="trash" data-token="{{token}}" data-revision="{{recycled.revision}}">
+{% if render_status.running %}<p>绘制队列运行中，结束后请刷新页面再恢复。</p>{% endif %}
+<article class="purge-box">
+<div><h2>清空范围</h2>
+<p>全部已删除作品（含其章节） {{recycled.projects|length}} 部{% if p %}，以及《{{p.project_title}}》已删除章节 {{recycled.chapters|length}} 章{% endif %}。其他在架作品的章节回收站不受影响。</p>
+<small>永久删除不可撤销。保留仍被引用的图片和共享参考图。</small></div>
+<button type="button" class="purge" data-clear {{'disabled' if render_status.running or not (recycled.projects or recycled.chapters)}}>一键清空回收站</button>
+</article>
+<article>
+<h2>已删除作品 · {{recycled.projects|length}}</h2>
+<p>恢复后可从<a href="/?tab=shelf">漫画书架</a>打开作品。已删除作品里的章节备份也会一并恢复到该作品的回收站。</p>
+{% for book in recycled.projects %}
+<div class="recycle-row">
+<div><h3>{{book.title}}</h3>
+{% if book.blocked %}<p class="error">备份不可读或目标目录已被占用，无法安全恢复。</p>
+{% else %}<small>{{book.chapter_count}} 章　{{'最后更新 ' ~ book.updated_at if book.updated_at else ''}}</small>{% endif %}
+</div>
+<div class="trash-actions"><button type="button" data-kind="projects" data-id="{{book.project_id}}" {{'disabled' if book.blocked or render_status.running}}>恢复作品</button>
+<button type="button" class="purge" data-id="{{book.project_id}}" data-kind="projects" {{'disabled' if render_status.running}}>永久删除</button></div>
+</div>
+{% else %}<small>没有已删除的作品。</small>{% endfor %}
+</article>
+<article id="deleted-chapters">
+<h2>已删除章节{% if p %} · 《{{p.project_title}}》{% endif %}</h2>
+{% if p %}
+<p>仅显示当前作品的章节。原编号被占用时会分配新编号，保留已有分镜、选片和图片。恢复后可在<a href="/?tab=story">03 剧本</a>查看。</p>
+{% for ch in recycled.chapters %}
+<div class="recycle-row">
+<div>
+{% if ch.blocked %}<p class="error">章节备份 {{ch.backup_id}} 无法读取。</p>
+{% else %}
+<h3>第 {{ch.chapter_num}} 章 · {{ch.title}}</h3>
+<small>{{ch.deleted_at}} 删除　·　{{ch.storyboard_count}} 格分镜</small>
+{% if ch.restore_num != ch.chapter_num %}<p class="renumber">原编号已占用，预计恢复为第 {{ch.restore_num}} 章</p>{% endif %}
+{% if ch.summary %}<details><summary>查看摘要</summary><pre>{{ch.summary}}</pre></details>{% endif %}
+{% endif %}
+</div>
+<div class="trash-actions"><button type="button" data-kind="chapters" data-id="{{ch.backup_id}}" {{'disabled' if ch.blocked or render_status.running}}>恢复章节</button>
+<button type="button" class="purge" data-id="{{ch.backup_id}}" data-kind="chapters" {{'disabled' if render_status.running}}>永久删除</button></div>
+</div>
+{% else %}<small>当前作品没有已删除的章节。</small>{% endfor %}
+{% else %}<p>请先恢复作品或前往<a href="/?tab=shelf">漫画书架</a>选择作品。</p>{% endif %}
+</article>
+</div>

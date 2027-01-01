@@ -1,0 +1,28 @@
+<a class="trash-link" href="/?tab=trash">查看已删除作品 ↗</a>
+<div id="shelf" data-token="{{token}}">
+<details class="new-book" {{'open' if not books}}>
+<summary>＋ 新建漫画作品</summary>
+<form id="new-project" method="post" action="/api/projects">
+<label>作品名称<input required name="title" placeholder="为新故事取一个名字"></label>
+<label>世界观<textarea name="world_setting" rows="3"></textarea></label>
+<label>叙事风格<input name="style_guide"></label>
+{% include "scale.html" %}
+<button disabled>创建并进入工作台 ↗</button>
+</form></details>
+<p class="error" role="alert" id="shelf-error"></p>
+{% if render_status.running %}<p>绘制队列运行中，请等待队列结束后再新建或切换作品。</p>{% endif %}
+<div class="books">
+{% for book in books %}
+<article class="book {{'current' if book.active}}" data-id="{{book.project_id}}">
+<button class="open-book" type="button">
+<span class="cover"><span>COMIC　/　{{'%02d'|format(loop.index)}}</span>
+{% if book.active %}<span>当前作品</span>{% endif %}</span>
+<span class="book-title">{{book.title}}</span>
+<span class="book-meta"><span>{{book.scale_name or "尺度待设置"}}</span>　{{book.chapter_count}} 章</span>
+{% if book.world_setting %}<span class="synopsis">{{book.world_setting}}</span>{% endif %}
+</button>
+<div class="book-bottom"><small>{{book.updated_at}}</small>
+<button type="button" class="remove-book">删除作品</button></div>
+</article>
+{% else %}<p>书架还是空的，创建第一部作品后就可以开始写作。</p>{% endfor %}
+</div></div>
